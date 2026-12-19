@@ -1,0 +1,47 @@
+services:
+  pocketbase:
+    image: ghcr.io/muchobien/pocketbase:latest
+    container_name: jarvis-pocketbase
+    restart: unless-stopped
+    ports:
+      - "13490:8090"
+    volumes:
+      - ./pocketbase/pb_data:/pb_data
+    entrypoint: >
+      /bin/sh -c "
+      /usr/local/bin/pocketbase superuser upsert ${PB_ADMIN_EMAIL:-admin@jarvis.local} ${PB_ADMIN_PASSWORD:-jarvisadmin123} --dir=/pb_data || true;
+      exec /usr/local/bin/pocketbase serve --http=0.0.0.0:8090 --dir=/pb_data
+      "
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8090/api/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  brain:
+    build: ./brain
+    container_name: jarvis-brain
+    restart: unless-stopped
+    ports:
+      - "13480:8000"
+    env_file:
+      - .env
+    environment:
+      - PB_URL=http://pocketbase:8090
+      - TZ=Asia/Kolkata
+    volumes:
+      - ./plugins:/app/plugins
+    depends_on:
+      pocketbase:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  web:
+    build: ./web
+    container_name: jarvis-web
+    restart: unless-stopped
+    ports:
+      - "13430:80"
+    depends_on:
+      - brain
